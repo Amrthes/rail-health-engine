@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Payment Rail Health Engine — Live Monitor &amp; Autonomous Routing</title>
+  <style>
+    :root {
+      --bg-base: #0a0d14;
+      --bg-surface: #121826;
+      --bg-card: #182032;
+      --bg-card-hover: #1e2840;
+      --border-subtle: #243049;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      
+      --color-healthy: #10b981;
+      --color-healthy-bg: rgba(16, 185, 129, 0.12);
+      --color-healthy-border: rgba(16, 185, 129, 0.4);
+      --color-healthy-glow: rgba(16, 185, 129, 0.25);
+
+      --color-degrading: #f59e0b;
+      --color-degrading-bg: rgba(245, 158, 11, 0.12);
+      --color-degrading-border: rgba(245, 158, 11, 0.4);
+      --color-degrading-glow: rgba(245, 158, 11, 0.25);
+
+      --color-unhealthy: #ef4444;
+      --color-unhealthy-bg: rgba(239, 68, 68, 0.12);
+      --color-unhealthy-border: rgba(239, 68, 68, 0.4);
+      --color-unhealthy-glow: rgba(239, 68, 68, 0.25);
+
+      --color-accent: #3b82f6;
+      --radius-lg: 16px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      min-height: 100vh;
+      padding: 2rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.5;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1160px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.75rem;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand-title { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-logo {
+      width: 42px; height: 42px;
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      border-radius: var(--radius-md);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.3rem; color: white;
+      box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
+    }
+
+    h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { font-size: 0.85rem; color: var(--text-secondary); }
+
+    .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+    
+    .connection-status {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.4rem 0.85rem; background: var(--bg-surface);
+      border: 1px solid var(--border-subtle); border-radius: 9999px;
+      font-size: 0.75rem; font-weight: 600; color: var(--text-secondary);
+    }
+
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background-color: var(--text-muted); transition: background-color 0.3s ease;
+    }
+    .status-dot.online {
+      background-color: var(--color-healthy); box-shadow: 0 0 8px var(--color-healthy);
+      animation: pulse 2s infinite;
+    }
+    .status-dot.error {
+      background-color: var(--color-unhealthy); box-shadow: 0 0 8px var(--color-unhealthy);
+    }
+
+    @keyframes pulse {
+      0% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .btn {
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+      color: var(--text-primary); padding: 0.45rem 0.9rem;
+      border-radius: var(--radius-md); font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s ease;
+      display: inline-flex; align-items: center; gap: 0.4rem;
+    }
+    .btn:hover { background: var(--bg-card); border-color: var(--text-muted); transform: translateY(-1px); }
+
+    .btn-toggle-active {
+      background: #10b981 !important;
+      border-color: #34d399 !important;
+      color: white !important;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.4);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #ef4444;
+    }
+    .btn-danger:hover {
+      background: #ef4444;
+      color: white;
+      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+    }
+
+    /* Section Headers */
+    .section-title-row {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    .section-title {
+      font-size: 1.05rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;
+    }
+
+    /* Cards Grid */
+    .cards-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem;
+    }
+
+    .bank-card {
+      background: var(--bg-card); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg); padding: 1.5rem;
+      display: flex; flex-direction: column; gap: 1.15rem;
+      position: relative; overflow: hidden;
+      transition: all 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    }
+    .bank-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0;
+      height: 4px; background: var(--border-subtle); transition: background-color 0.45s ease;
+    }
+
+    /* Highlight Active Route Card */
+    .bank-card.is-active-route {
+      border-color: #3b82f6 !important;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.6), 0 8px 30px rgba(59, 130, 246, 0.25) !important;
+      transform: translateY(-2px);
+    }
+
+    .active-route-pill {
+      display: none; position: absolute; top: 14px; right: 14px;
+      background: #2563eb; color: white; font-size: 0.65rem; font-weight: 800;
+      padding: 0.2rem 0.55rem; border-radius: 9999px; letter-spacing: 0.05em; text-transform: uppercase;
+      animation: pulse 1.5s infinite;
+    }
+    .bank-card.is-active-route .active-route-pill { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+    .bank-card.state-healthy { border-color: var(--color-healthy-border); background: linear-gradient(180deg, var(--color-healthy-bg) 0%, var(--bg-card) 45%); }
+    .bank-card.state-healthy::before { background: var(--color-healthy); }
+    .bank-card.state-degrading { border-color: var(--color-degrading-border); background: linear-gradient(180deg, var(--color-degrading-bg) 0%, var(--bg-card) 45%); }
+    .bank-card.state-degrading::before { background: var(--color-degrading); }
+    .bank-card.state-unhealthy { border-color: var(--color-unhealthy-border); background: linear-gradient(180deg, var(--color-unhealthy-bg) 0%, var(--bg-card) 45%); }
+    .bank-card.state-unhealthy::before { background: var(--color-unhealthy); }
+
+    .card-top { display: flex; justify-content: space-between; align-items: center; padding-right: 2.5rem; }
+    .bank-info { display: flex; align-items: center; gap: 0.6rem; }
+    .bank-badge-circle {
+      width: 34px; height: 34px; border-radius: 50%; background: var(--bg-surface);
+      border: 1px solid var(--border-subtle); display: flex; align-items: center;
+      justify-content: center; font-weight: 800; font-size: 0.95rem;
+    }
+    .bank-name { font-size: 1.15rem; font-weight: 700; }
+
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.75rem;
+      border-radius: 9999px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+      background: var(--bg-surface); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+    }
+    .status-badge.healthy { background: var(--color-healthy-bg); color: var(--color-healthy); border-color: var(--color-healthy-border); }
+    .status-badge.degrading { background: var(--color-degrading-bg); color: var(--color-degrading); border-color: var(--color-degrading-border); }
+    .status-badge.unhealthy { background: var(--color-unhealthy-bg); color: var(--color-unhealthy); border-color: var(--color-unhealthy-border); }
+
+    .score-container { display: flex; flex-direction: column; gap: 0.25rem; }
+    .score-label { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+    .score-value-row { display: flex; align-items: baseline; gap: 0.4rem; }
+    .score-number { font-size: 3.2rem; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+    .score-number.healthy { color: var(--color-healthy); }
+    .score-number.degrading { color: var(--color-degrading); }
+    .score-number.unhealthy { color: var(--color-unhealthy); }
+    .score-max { font-size: 1.1rem; color: var(--text-muted); font-weight: 600; }
+
+    .bar-wrapper { display: flex; flex-direction: column; gap: 0.4rem; }
+    .bar-track { height: 10px; width: 100%; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 9999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 9999px; transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.4s ease; }
+    .bar-fill.healthy { background-color: var(--color-healthy); }
+    .bar-fill.degrading { background-color: var(--color-degrading); }
+    .bar-fill.unhealthy { background-color: var(--color-unhealthy); }
+
+    .card-footer { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); }
+
+    /* Routing Section Below Banks */
+    .routing-section {
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg); padding: 1.5rem;
+      display: flex; flex-direction: column; gap: 1.25rem;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    }
+    .routing-header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;
+      padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-subtle);
+    }
+    .routing-title-group { display: flex; align-items: center; gap: 0.6rem; }
+    .routing-badge {
+      background: linear-gradient(135deg, #2563eb, #3b82f6); color: white;
+      font-size: 0.7rem; font-weight: 800; padding: 0.25rem 0.6rem; border-radius: 6px; text-transform: uppercase;
+    }
+    .live-route-indicator {
+      display: flex; align-items: center; gap: 0.5rem; background: var(--bg-card);
+      border: 1px solid var(--border-subtle); padding: 0.4rem 0.85rem; border-radius: 9999px; font-size: 0.8rem;
+    }
+    .chosen-bank-highlight { font-weight: 800; color: #60a5fa; }
+
+    .traffic-flow-card {
+      background: var(--bg-card); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md); padding: 1rem 1.25rem;
+      display: flex; flex-direction: column; gap: 0.75rem;
+    }
+    .flow-stats-row {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 0.8rem;
+    }
+    .flow-bars-container {
+      display: flex; height: 14px; width: 100%; border-radius: 9999px; overflow: hidden;
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+    }
+    .flow-bar-segment { height: 100%; transition: width 0.5s ease; }
+    .flow-bar-A { background: #3b82f6; }
+    .flow-bar-B { background: #f59e0b; }
+    .flow-bar-C { background: #10b981; }
+
+    .flow-legend { display: flex; gap: 1.5rem; font-size: 0.75rem; color: var(--text-secondary); flex-wrap: wrap; }
+    .legend-item { display: flex; align-items: center; gap: 0.4rem; }
+    .legend-color { width: 10px; height: 10px; border-radius: 2px; }
+
+    .routing-table-container {
+      max-height: 280px; overflow-y: auto; border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md); background: var(--bg-card);
+    }
+    .routing-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.8rem; }
+    .routing-table th {
+      background: var(--bg-surface); color: var(--text-muted); font-weight: 700; text-transform: uppercase;
+      font-size: 0.7rem; padding: 0.65rem 1rem; position: sticky; top: 0; border-bottom: 1px solid var(--border-subtle);
+    }
+    .routing-table td { padding: 0.65rem 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+    .routing-table tr:hover { background: var(--bg-card-hover); }
+
+    .bank-pill { display: inline-flex; align-items: center; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; }
+    .bank-pill-A { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+    .bank-pill-B { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+    .bank-pill-C { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+
+    .outcome-pill { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.2rem 0.5rem; border-radius: 9999px; }
+    .outcome-success { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+    .outcome-failure { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
+    .outcome-timeout { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+
+    /* Agent Log Section */
+    .log-section {
+      background: var(--bg-surface); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg); padding: 1.25rem; display: flex; flex-direction: column; gap: 0.85rem;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    }
+    .log-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+    .log-title { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; font-weight: 700; }
+    .ai-badge {
+      background: linear-gradient(135deg, #6366f1, #a855f7); color: white;
+      font-size: 0.65rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; text-transform: uppercase;
+    }
+    .log-count { font-size: 0.75rem; color: var(--text-muted); }
+    .log-container { display: flex; flex-direction: column; gap: 0.6rem; max-height: 240px; overflow-y: auto; }
+    .log-entry {
+      background: var(--bg-card); border: 1px solid var(--border-subtle); border-left: 3px solid #6366f1;
+      border-radius: var(--radius-sm); padding: 0.75rem 1rem; font-size: 0.85rem; line-height: 1.5;
+    }
+    .log-meta { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-secondary); }
+    .empty-row { padding: 2rem; text-align: center; color: var(--text-muted); font-style: italic; }
+
+    .activity-bar { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
+    @media (max-width: 768px) { body { padding: 1rem; } .cards-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="brand-title">
+        <div class="brand-logo">⚡</div>
+        <div>
+          <h1>Rail Health Engine</h1>
+          <div class="subtitle">Autonomous Multi-Rail Scoring &amp; Predictive Routing (Razorpay UPI Test Mode)</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <!-- Autonomous Routing Toggle -->
+        <button id="btnAutoRoute" class="btn btn-toggle-active" title="Toggle autonomous continuous payment traffic">
+          <span id="autoRouteIcon">⏸</span> <span id="autoRouteText">Auto-Routing ON</span>
+        </button>
+
+        <!-- Quick Demo Outage Triggers -->
+        <button id="btnDegradeB" class="btn btn-danger" title="Simulate an outage on Bank B">
+          <span>💥</span> Degrade Bank B
+        </button>
+        <button id="btnResetAll" class="btn" title="Reset all bank baselines to healthy">
+          <span>🔄</span> Reset All
+        </button>
+
+        <div class="connection-status">
+          <div id="statusDot" class="status-dot"></div>
+          <span id="statusText">CONNECTING</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bank Health Cards -->
+    <section>
+      <div class="section-title-row">
+        <div class="section-title">
+          <span>🏦 Payment Rail Health Scores</span>
+        </div>
+        <span class="subtitle">Real-time telemetry scoring (1s)</span>
+      </div>
+
+      <main class="cards-grid">
+        <!-- Bank A -->
+        <div id="card-A" class="bank-card state-healthy">
+          <div class="active-route-pill">⚡ Active Route</div>
+          <div class="card-top">
+            <div class="bank-info">
+              <div class="bank-badge-circle">A</div>
+              <div class="bank-name">Bank A</div>
+            </div>
+            <div id="badge-A" class="status-badge healthy">
+              <span>●</span> <span id="label-A">Healthy</span>
+            </div>
+          </div>
+          <div class="score-container">
+            <div class="score-label">Health Score</div>
+            <div class="score-value-row">
+              <span id="score-A" class="score-number healthy">--</span>
+              <span class="score-max">/ 1.00</span>
+            </div>
+          </div>
+          <div class="bar-wrapper">
+            <div class="bar-track">
+              <div id="bar-A" class="bar-fill healthy" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="card-footer">
+            <span>Razorpay UPI Rail</span>
+            <span id="updated-A">Awaiting data</span>
+          </div>
+        </div>
+
+        <!-- Bank B -->
+        <div id="card-B" class="bank-card state-healthy">
+          <div class="active-route-pill">⚡ Active Route</div>
+          <div class="card-top">
+            <div class="bank-info">
+              <div class="bank-badge-circle">B</div>
+              <div class="bank-name">Bank B</div>
+            </div>
+            <div id="badge-B" class="status-badge healthy">
+              <span>●</span> <span id="label-B">Healthy</span>
+            </div>
+          </div>
+          <div class="score-container">
+            <div class="score-label">Health Score</div>
+            <div class="score-value-row">
+              <span id="score-B" class="score-number healthy">--</span>
+              <span class="score-max">/ 1.00</span>
+            </div>
+          </div>
+          <div class="bar-wrapper">
+            <div class="bar-track">
+              <div id="bar-B" class="bar-fill healthy" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="card-footer">
+            <span>Razorpay UPI Rail</span>
+            <span id="updated-B">Awaiting data</span>
+          </div>
+        </div>
+
+        <!-- Bank C -->
+        <div id="card-C" class="bank-card state-healthy">
+          <div class="active-route-pill">⚡ Active Route</div>
+          <div class="card-top">
+            <div class="bank-info">
+              <div class="bank-badge-circle">C</div>
+              <div class="bank-name">Bank C</div>
+            </div>
+            <div id="badge-C" class="status-badge healthy">
+              <span>●</span> <span id="label-C">Healthy</span>
+            </div>
+          </div>
+          <div class="score-container">
+            <div class="score-label">Health Score</div>
+            <div class="score-value-row">
+              <span id="score-C" class="score-number healthy">--</span>
+              <span class="score-max">/ 1.00</span>
+            </div>
+          </div>
+          <div class="bar-wrapper">
+            <div class="bar-track">
+              <div id="bar-C" class="bar-fill healthy" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="card-footer">
+            <span>Razorpay UPI Rail</span>
+            <span id="updated-C">Awaiting data</span>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- LIVE ROUTING & TRAFFIC DISTRIBUTION SECTION (BELOW BANKS) -->
+    <section class="routing-section">
+      <div class="routing-header">
+        <div class="routing-title-group">
+          <span class="routing-badge">Live Routing</span>
+          <h2 style="font-size: 1.05rem; font-weight: 700;">Autonomous Traffic Flow &amp; Decision Stream</h2>
+        </div>
+        <div class="live-route-indicator">
+          <span>Target Bank:</span>
+          <span id="activeBankText" class="chosen-bank-highlight">Auto-Selecting...</span>
+        </div>
+      </div>
+
+      <!-- Traffic Distribution Breakdown -->
+      <div class="traffic-flow-card">
+        <div class="flow-stats-row">
+          <strong style="color: var(--text-secondary); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;">
+            Recent Traffic Distribution (Last 50 Payments)
+          </strong>
+          <span id="trafficTotalText" style="color: var(--text-muted);">0 transactions</span>
+        </div>
+        
+        <div class="flow-bars-container">
+          <div id="flowBarA" class="flow-bar-segment flow-bar-A" style="width: 33.3%;"></div>
+          <div id="flowBarB" class="flow-bar-segment flow-bar-B" style="width: 33.3%;"></div>
+          <div id="flowBarC" class="flow-bar-segment flow-bar-C" style="width: 33.4%;"></div>
+        </div>
+
+        <div class="flow-legend">
+          <div class="legend-item">
+            <div class="legend-color flow-bar-A"></div>
+            <span>Bank A: <strong id="pctA">33.3%</strong></span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-color flow-bar-B"></div>
+            <span>Bank B: <strong id="pctB">33.3%</strong></span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-color flow-bar-C"></div>
+            <span>Bank C: <strong id="pctC">33.4%</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Real-time Routed Transactions Table -->
+      <div class="routing-table-container">
+        <table class="routing-table">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Routed Rail</th>
+              <th>Routing Decision Reason</th>
+              <th>Outcome</th>
+            </tr>
+          </thead>
+          <tbody id="routingTableBody">
+            <tr>
+              <td colspan="4" class="empty-row">Auto-routing active — streaming live payments to healthiest bank...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Agent Explanations Log -->
+    <section class="log-section">
+      <div class="log-header">
+        <div class="log-title">
+          <span>AI Incident Explanations</span>
+          <span class="ai-badge">Gemini Flash</span>
+        </div>
+        <div id="logCount" class="log-count">0 explanations</div>
+      </div>
+
+      <div id="logContainer" class="log-container">
+        <div class="empty-row">Awaiting incident explanations from Gemini...</div>
+      </div>
+    </section>
+
+    <!-- Activity Footer -->
+    <div class="activity-bar">
+      <span id="lastPollText">Last polled: --</span>
+      <span id="lastRouteInfo">Automatic router active on http://localhost:8000</span>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:8000';
+    const SIM_BASE = 'http://localhost:8001';
+    
+    const banks = ['A', 'B', 'C'];
+    let lastSeenLogs = [];
+    let lastActiveBank = null;
+    let autoRouting = true;
+    let isRoutingInProgress = false;
+
+    function getStateClass(label) {
+      if (!label) return 'healthy';
+      const l = label.toLowerCase();
+      if (l.includes('unhealthy')) return 'unhealthy';
+      if (l.includes('degrad')) return 'degrading';
+      return 'healthy';
+    }
+
+    function formatTime(isoStr) {
+      if (!isoStr) return new Date().toLocaleTimeString();
+      try {
+        const d = new Date(isoStr);
+        return d.toLocaleTimeString();
+      } catch (e) {
+        return new Date().toLocaleTimeString();
+      }
+    }
+
+    // Highlight the active bank card
+    function setActiveBankCard(bankId) {
+      if (!bankId || bankId === '?') return;
+      lastActiveBank = bankId;
+      const activeText = document.getElementById('activeBankText');
+      if (activeText) activeText.textContent = `Bank ${bankId}`;
+
+      banks.forEach(b => {
+        const card = document.getElementById(`card-${b}`);
+        if (card) {
+          if (b === bankId) {
+            card.classList.add('is-active-route');
+          } else {
+            card.classList.remove('is-active-route');
+          }
+        }
+      });
+    }
+
+    // Update single bank card
+    function updateBankCard(bankId, score, label, scoredAt) {
+      const stateClass = getStateClass(label);
+      const card = document.getElementById(`card-${bankId}`);
+      const scoreEl = document.getElementById(`score-${bankId}`);
+      const badgeEl = document.getElementById(`badge-${bankId}`);
+      const labelEl = document.getElementById(`label-${bankId}`);
+      const barEl = document.getElementById(`bar-${bankId}`);
+      const updatedEl = document.getElementById(`updated-${bankId}`);
+
+      if (!card || !scoreEl || !badgeEl || !labelEl || !barEl) return;
+
+      card.className = `bank-card state-${stateClass}` + (lastActiveBank === bankId ? ' is-active-route' : '');
+
+      const formattedScore = (typeof score === 'number') ? score.toFixed(3) : parseFloat(score || 0).toFixed(3);
+      scoreEl.textContent = formattedScore;
+      scoreEl.className = `score-number ${stateClass}`;
+
+      badgeEl.className = `status-badge ${stateClass}`;
+      labelEl.textContent = label || 'Unknown';
+
+      const percentage = Math.max(0, Math.min(100, (parseFloat(score) || 0) * 100));
+      barEl.style.width = `${percentage}%`;
+      barEl.className = `bar-fill ${stateClass}`;
+
+      if (updatedEl) {
+        updatedEl.textContent = `Scored at ${formatTime(scoredAt)}`;
+      }
+    }
+
+    // Poll Health Scores (every 1s)
+    async function pollHealthScores() {
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const lastPollText = document.getElementById('lastPollText');
+
+      try {
+        const res = await fetch(`${API_BASE}/health-scores`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        statusDot.className = 'status-dot online';
+        statusText.textContent = 'LIVE';
+        if (lastPollText) {
+          lastPollText.textContent = `Last polled: ${new Date().toLocaleTimeString()}`;
+        }
+
+        if (Array.isArray(data)) {
+          let highestBank = null;
+          let highestScore = -1;
+
+          data.forEach(item => {
+            const bankId = item.bank_id;
+            if (banks.includes(bankId)) {
+              updateBankCard(bankId, item.score, item.label, item.scored_at);
+              if (item.score > highestScore && item.label !== 'Unhealthy') {
+                highestScore = item.score;
+                highestBank = bankId;
+              }
+            }
+          });
+
+          if (highestBank && !lastActiveBank) {
+            setActiveBankCard(highestBank);
+          }
+        }
+      } catch (err) {
+        statusDot.className = 'status-dot error';
+        statusText.textContent = 'OFFLINE';
+      }
+    }
+
+    // Poll Routing Log (every 1s) - renders live routing stream & distribution bar
+    async function pollRoutingLog() {
+      const tbody = document.getElementById('routingTableBody');
+      const flowBarA = document.getElementById('flowBarA');
+      const flowBarB = document.getElementById('flowBarB');
+      const flowBarC = document.getElementById('flowBarC');
+      const pctA = document.getElementById('pctA');
+      const pctB = document.getElementById('pctB');
+      const pctC = document.getElementById('pctC');
+      const trafficTotalText = document.getElementById('trafficTotalText');
+
+      try {
+        const res = await fetch(`${API_BASE}/routing-log`);
+        if (!res.ok) return;
+        const entries = await res.json();
+
+        if (!Array.isArray(entries) || entries.length === 0) return;
+
+        // Update distribution statistics
+        const counts = { A: 0, B: 0, C: 0 };
+        entries.forEach(e => {
+          if (counts[e.chosen_bank] !== undefined) {
+            counts[e.chosen_bank]++;
+          }
+        });
+
+        const total = entries.length;
+        const shareA = ((counts.A / total) * 100).toFixed(1);
+        const shareB = ((counts.B / total) * 100).toFixed(1);
+        const shareC = ((counts.C / total) * 100).toFixed(1);
+
+        flowBarA.style.width = `${shareA}%`;
+        flowBarB.style.width = `${shareB}%`;
+        flowBarC.style.width = `${shareC}%`;
+
+        pctA.textContent = `${shareA}% (${counts.A})`;
+        pctB.textContent = `${shareB}% (${counts.B})`;
+        pctC.textContent = `${shareC}% (${counts.C})`;
+        trafficTotalText.textContent = `${total} transactions recorded`;
+
+        // Update active bank card from most recent routing entry
+        const latest = entries[entries.length - 1];
+        if (latest && latest.chosen_bank) {
+          setActiveBankCard(latest.chosen_bank);
+        }
+
+        // Render latest 15 rows (newest first)
+        const recentEntries = [...entries].reverse().slice(0, 15);
+        tbody.innerHTML = '';
+
+        recentEntries.forEach(entry => {
+          const tr = document.createElement('tr');
+          const outcomeClass = entry.outcome === 'success' ? 'outcome-success' : (entry.outcome === 'timeout' ? 'outcome-timeout' : 'outcome-failure');
+          
+          tr.innerHTML = `
+            <td style="color: var(--text-muted); font-feature-settings: 'tnum';">${formatTime(entry.timestamp)}</td>
+            <td><span class="bank-pill bank-pill-${entry.chosen_bank}">Bank ${entry.chosen_bank}</span></td>
+            <td style="color: var(--text-secondary);">${entry.explanation || 'Predicted highest rail health score'}</td>
+            <td><span class="outcome-pill ${outcomeClass}">${entry.outcome || 'SUCCESS'}</span></td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+      } catch (err) {}
+    }
+
+    // Poll Agent Log (every 2s) - show most recent 5 entries
+    async function pollAgentLog() {
+      const logContainer = document.getElementById('logContainer');
+      const logCountEl = document.getElementById('logCount');
+
+      try {
+        const res = await fetch(`${API_BASE}/agent-log`);
+        if (!res.ok) return;
+        const logs = await res.json();
+
+        if (!Array.isArray(logs)) return;
+
+        if (logCountEl) {
+          logCountEl.textContent = `${logs.length} explanations total`;
+        }
+
+        const recent5 = logs.slice(-5).reverse();
+        const currentSig = JSON.stringify(recent5);
+        if (currentSig === JSON.stringify(lastSeenLogs)) return;
+        lastSeenLogs = recent5;
+
+        if (recent5.length === 0) {
+          logContainer.innerHTML = '<div class="empty-row">Awaiting incident explanations from Gemini...</div>';
+          return;
+        }
+
+        logContainer.innerHTML = '';
+        recent5.forEach((entry, index) => {
+          const entryDiv = document.createElement('div');
+          entryDiv.className = 'log-entry';
+
+          const metaDiv = document.createElement('div');
+          metaDiv.className = 'log-meta';
+          metaDiv.innerHTML = `<strong>Shift Decision #${logs.length - index}</strong><span>${new Date().toLocaleTimeString()}</span>`;
+
+          const contentDiv = document.createElement('div');
+          contentDiv.textContent = typeof entry === 'string' ? entry : JSON.stringify(entry);
+
+          entryDiv.appendChild(metaDiv);
+          entryDiv.appendChild(contentDiv);
+          logContainer.appendChild(entryDiv);
+        });
+      } catch (err) {}
+    }
+
+    // Autonomous Background Router (Calls /route-payment every 1.5s automatically)
+    async function executeAutoRoutePayment() {
+      if (!autoRouting || isRoutingInProgress) return;
+      isRoutingInProgress = true;
+      const lastRouteInfo = document.getElementById('lastRouteInfo');
+
+      try {
+        const res = await fetch(`${API_BASE}/route-payment`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok && data.chosen_bank) {
+          setActiveBankCard(data.chosen_bank);
+          if (lastRouteInfo) {
+            lastRouteInfo.textContent = `Autonomous Route: Target Bank ${data.chosen_bank} (${data.label}, ${data.payment ? data.payment.status : 'success'})`;
+          }
+        }
+      } catch (e) {
+        if (lastRouteInfo) {
+          lastRouteInfo.textContent = `Auto-routing awaiting backend connection...`;
+        }
+      } finally {
+        isRoutingInProgress = false;
+      }
+    }
+
+    // Toggle Auto-Routing Button
+    document.getElementById('btnAutoRoute').addEventListener('click', () => {
+      autoRouting = !autoRouting;
+      const btn = document.getElementById('btnAutoRoute');
+      const icon = document.getElementById('autoRouteIcon');
+      const text = document.getElementById('autoRouteText');
+
+      if (autoRouting) {
+        btn.className = 'btn btn-toggle-active';
+        icon.textContent = '⏸';
+        text.textContent = 'Auto-Routing ON';
+      } else {
+        btn.className = 'btn';
+        icon.textContent = '▶';
+        text.textContent = 'Auto-Routing PAUSED';
+      }
+    });
+
+    // Simulate Degrade on Bank B
+    document.getElementById('btnDegradeB').addEventListener('click', async () => {
+      const btn = document.getElementById('btnDegradeB');
+      btn.disabled = true;
+      btn.textContent = '💥 Degraded (Failure 90%)';
+
+      try {
+        await fetch(`${SIM_BASE}/admin/degrade/B`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success_rate: 0.10, latency_ms: 1800.0, timeout_rate: 0.30 })
+        });
+        await fetch(`${API_BASE}/admin/clear-telemetry/B`, { method: 'POST' });
+        await pollHealthScores();
+        await pollRoutingLog();
+      } catch (e) {
+        console.error('Degrade error:', e);
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerHTML = '<span>💥</span> Degrade Bank B';
+        }, 3000);
+      }
+    });
+
+    // Reset All Banks Button
+    document.getElementById('btnResetAll').addEventListener('click', async () => {
+      const btn = document.getElementById('btnResetAll');
+      const originalText = btn.innerHTML;
+      btn.innerHTML = '<span>⏳</span> Resetting...';
+      btn.disabled = true;
+
+      try {
+        await fetch(`${SIM_BASE}/admin/reset`, { method: 'POST' }).catch(() => {});
+        await fetch(`${API_BASE}/admin/reset`, { method: 'POST' }).catch(() => {});
+        lastSeenLogs = [];
+        lastActiveBank = null;
+        await pollHealthScores();
+        await pollRoutingLog();
+        await pollAgentLog();
+      } catch (e) {
+        console.error('Reset error:', e);
+      } finally {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+      }
+    });
+
+    // Start Real-time Loops
+    pollHealthScores();
+    pollRoutingLog();
+    pollAgentLog();
+    executeAutoRoutePayment();
+
+    // 1. Health scoring poll every 1s
+    setInterval(pollHealthScores, 1000);
+
+    // 2. Routing log stream poll every 1s
+    setInterval(pollRoutingLog, 1000);
+
+    // 3. Autonomous payment routing every 1.5s
+    setInterval(executeAutoRoutePayment, 1500);
+
+    // 4. Gemini agent explanation poll every 2s
+    setInterval(pollAgentLog, 2000);
+  </script>
+</body>
+</html>
